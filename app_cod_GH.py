@@ -1,9 +1,7 @@
 import streamlit as st
 import pandas as pd
 import gspread
-#from oauth2client.service_account import ServiceAccountCredentials
 from google.oauth2.service_account import Credentials
-
 
 # --------------------------------
 # ✅ CONFIG
@@ -14,15 +12,15 @@ st.title("📦 Generador de códigos - Litoteca")
 # --------------------------------
 # ✅ GOOGLE SHEETS
 # --------------------------------
-@st.cache_data
+@st.cache_data(ttl=600)
 def load_data():
-    scope = [
-        "https://spreadsheets.google.com/feeds",
+    scopes = [
+        "https://www.googleapis.com/auth/spreadsheets",
         "https://www.googleapis.com/auth/drive"
     ]
     
     creds_dict = st.secrets["gcp_service_account"]
-    creds = ServiceAccountCredentials.from_json_keyfile_dict(creds_dict, scope)
+    creds = Credentials.from_service_account_info(creds_dict, scopes=scopes)
     client = gspread.authorize(creds)
     
     sheet = client.open("db_litoteca_unsa").worksheet("MUESTRAS")
@@ -34,10 +32,14 @@ def load_data():
 # --------------------------------
 df = load_data()
 
-
+# Validar que existan las columnas necesarias para evitar KeyError si la tabla está vacía
+required_cols = ["puerta", "estante", "caja", "samplebox", "numero_id"]
+for col in required_cols:
+    if col not in df.columns:
+        df[col] = ""
 
 # --------------------------------
-# ✅ NORMALIZAR (por si acaso)
+# ✅ NORMALIZAR
 # --------------------------------
 df["puerta"] = df["puerta"].astype(str).str.strip().str.upper()
 df["estante"] = df["estante"].astype(str).str.strip().str.upper()
@@ -57,14 +59,19 @@ st.subheader("Generar nuevo código")
 
 col1, col2, col3 = st.columns(3)
 
+# Filtrar listas de opciones únicas excluyendo celdas vacías
+puertas_opt = sorted([x for x in df["puerta"].dropna().unique() if str(x).strip()])
+estantes_opt = sorted([x for x in df["estante"].dropna().unique() if str(x).strip()])
+cajas_opt = sorted([x for x in df["caja"].dropna().unique() if str(x).strip()])
+
 with col1:
-    puerta = st.selectbox("Puerta", sorted(df["puerta"].dropna().unique()))
+    puerta = st.selectbox("Puerta", puertas_opt) if puertas_opt else st.text_input("Puerta")
 
 with col2:
-    estante = st.selectbox("Estante", sorted(df["estante"].dropna().unique()))
+    estante = st.selectbox("Estante", estantes_opt) if estantes_opt else st.text_input("Estante")
 
 with col3:
-    caja = st.selectbox("Caja", sorted(df["caja"].dropna().unique()))
+    caja = st.selectbox("Caja", cajas_opt) if cajas_opt else st.text_input("Caja")
 
 samplecolor = st.text_input("Letra (samplecolor)").upper().strip()
 
@@ -81,9 +88,8 @@ if puerta and estante and caja:
         (df["caja"] == caja)
     ]
 
-    # 🛠️ CAMBIO AQUÍ: Convertimos a numérico por seguridad y buscamos el máximo
+    # Convertimos a numérico por seguridad y buscamos el máximo
     if not existentes.empty:
-        # Pasamos a numérico (los errores se vuelven NaN) para evitar problemas si hay textos
         numeros_id = pd.to_numeric(existentes["numero_id"], errors='coerce')
         max_id = numeros_id.max()
         
@@ -103,13 +109,7 @@ if puerta and estante and caja:
 
     # ✅ SOLO generar código si hay letra
     if samplecolor:
-        # Según tu ejemplo si el color es "H", el id es 5 y el box es "IIH2", 
-        # querés algo como "5IIH2" o "H-5IIH2". 
-        # Ajusté la línea de abajo para que use el formato que necesites:
-        codigo = f"{siguiente}{samplebox}" # Si querés que sea exactamente 5IIH2
-        # Si querés incluir la letra/color adelante, descomentá la de abajo:
-        codigo = f"{samplecolor}-{siguiente}{samplebox}" 
-        
+        codigo = f"{samplecolor}-{siguiente}{samplebox}"
         st.success(f"✅ Código completo: {codigo}")
     else:
         st.warning("⚠️ Ingresá la letra (samplecolor) para generar el código completo")
