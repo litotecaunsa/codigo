@@ -2,3 +2,4 @@ streamlit
 pandas
 gspread
 google-auth
+starlette<0.38.0
